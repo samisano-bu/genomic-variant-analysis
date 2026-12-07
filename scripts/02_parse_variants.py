@@ -1,5 +1,5 @@
 """
-02_parse_variants.py — Parse a pathogenic ClinVar VCF into a tidy CSV.
+02_parse_variants.py: Parse a pathogenic ClinVar VCF into a tidy CSV.
 Reads:  data/raw/pathogenic_variants.vcf
 Writes: results/tables/pathogenic_variants.csv
 Columns emitted:
@@ -8,7 +8,7 @@ Columns emitted:
 import os
 import re
 import pandas as pd
-# ── Helper functions ──────────────────────────────────────────────────────────
+# Helper functions
 def parse_info_field(info_str: str, key: str) -> str:
     """Return the value for *key* from a VCF INFO string, or '' if absent."""
     match = re.search(rf'(?:^|;){re.escape(key)}=([^;]+)', info_str)
@@ -51,22 +51,21 @@ def parse_vcf(vcf_path: str) -> pd.DataFrame:
                 'VARIANT_TYPE': variant_type,
             })
     return pd.DataFrame(rows)
-# ── Main ──────────────────────────────────────────────────────────────────────
+# Main
 if __name__ == '__main__':
     VCF_PATH = 'data/raw/pathogenic_variants.vcf'
     OUT_PATH = 'results/tables/pathogenic_variants.csv'
     os.makedirs('results/tables', exist_ok=True)
     print(f"Parsing {VCF_PATH} …")
     df = parse_vcf(VCF_PATH)
-    # ── QC summary ────────────────────────────────────────────────────────────
+    # QC summary
     total = len(df)
     unique_genes = df['GENE'].replace('', pd.NA).dropna().nunique()
     missing_gene = df['GENE'].replace('', pd.NA).isna().sum()
     missing_pct = missing_gene / total * 100 if total > 0 else 0.0
     chroms = sorted(df['CHROM'].unique(), key=lambda c: (c.isdigit() is False, c))
-    print("\n════════════════════════════════════════════")
     print("  QC Summary")
-    print("════════════════════════════════════════════")
+    print("----------------------------------------")
     print(f"  Total variants         : {total:,}")
     print(f"  Unique genes           : {unique_genes:,}")
     print(f"  Missing gene annotation: {missing_gene:,} ({missing_pct:.1f}%)")
@@ -83,6 +82,6 @@ if __name__ == '__main__':
     print("\n  Variant type breakdown:")
     for vtype, cnt in df['VARIANT_TYPE'].value_counts().items():
         print(f"    {vtype:<12} {cnt:>6,} ({cnt/total*100:.1f}%)")
-    print("════════════════════════════════════════════\n")
+    print("----------------------------------------\n")
     df.to_csv(OUT_PATH, index=False)
     print(f"Saved {total:,} variants to {OUT_PATH}")
