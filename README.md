@@ -1,150 +1,53 @@
-# Genomic Variant Analysis Pipeline
+# ClinVar pathogenic variant analysis
 
-A reproducible, three-stage bioinformatics pipeline that downloads the NCBI ClinVar GRCh38 VCF, filters for pathogenic variants, parses them into tidy tabular data, and performs six distinct analyses with publication-quality visualizations. The project is designed to demonstrate end-to-end data-engineering and analytical skills — Bash preprocessing, Python data wrangling with pandas, and R tidyverse statistical analysis — in the context of real clinical genomics data.
+A small three-step pipeline (Bash, Python, R) that pulls the ClinVar GRCh38 VCF, keeps the variants classified as pathogenic, flattens them into a table, and summarises where they fall: by gene, condition, chromosome and variant type.
 
----
+## What the data shows
 
-## Directory Structure
+From the ClinVar release used here (downloaded early 2026), 219,022 variants had a classification starting with "Pathogenic". That includes "Pathogenic/Likely_pathogenic" (36,035) but not "Likely_pathogenic" on its own.
 
-```
-genomic-variant-analysis/
-│
-├── data/
-│   └── raw/                    # ClinVar VCF download target (gitignored)
-│
-├── results/
-│   ├── tables/                 # CSV output from Python & R steps
-│   └── figures/                # PNG plots produced by R
-│
-├── scripts/
-│   ├── 01_preprocess.sh        # Bash: download, decompress, filter VCF
-│   ├── 02_parse_variants.py    # Python: parse VCF → tidy CSV
-│   └── 03_analyze_variants.R   # R: six analyses + visualizations
-│
-├── install_r_packages.R        # Helper to install R dependencies
-├── requirements.txt            # Python dependencies
-├── .gitignore
-└── README.md
-```
+- **They are concentrated in a few genes.** 4,900 genes carry at least one variant, but the median gene has 9. BRCA2 (5,186), NF1 (4,752), BRCA1 (3,791), ATM (3,117) and FBN1 (2,337) lead.
+- **Half are single-nucleotide changes.** SNVs are 49.9%, deletions 34.0%, insertions (including duplications) 15.6%, and other length-preserving changes 0.5%.
+- **Chromosomes 2 and 17 have the most,** about 20,000 each. 17 holds NF1, BRCA1 and TP53; 2 holds the Lynch syndrome genes MSH2 and MSH6, plus SCN1A. X is third at about 16,500, led by DMD.
+- **Condition names needed cleaning.** 37% of records list more than one condition, separated by `|`, and 17% have no named condition ("not provided"). Counting the raw strings gives 40,824 "diseases"; splitting them gives 12,128.
 
----
+![Top genes](results/figures/top_genes_pathogenic_variant_counts.png)
 
-## Prerequisites
+## Caveats
 
-| Tool | Version |
-|------|---------|
-| Bash | any modern shell |
-| curl + gunzip | standard Unix utilities |
-| Python | 3.8+ |
-| R | 4.0+ |
+- These are counts of *submitted* variants. Genes on common clinical panels (BRCA1/2, Lynch genes) are tested far more often, so they collect more entries. The counts reflect testing activity as much as biology.
+- "Distinct conditions per gene" depends on ClinVar's naming. HBB tops that list with 119 conditions, but 93 of them are individually named haemoglobin variants ("HEMOGLOBIN ..."), not separate diseases.
+- Variant type is inferred from REF/ALT length, so a duplication counts as an insertion.
+- The script downloads the current ClinVar release, so a fresh run will give somewhat different numbers.
 
-## Installation
+## Running it
 
 ```bash
-# Clone the repository
-git clone https://github.com/samisano-bu/genomic-variant-analysis.git
-cd genomic-variant-analysis
-
-# Install Python dependencies
 pip install -r requirements.txt
-
-# Install R dependencies
 Rscript install_r_packages.R
+
+bash scripts/01_preprocess.sh          # large download (100+ MB), then filters
+python scripts/02_parse_variants.py    # VCF -> results/tables/pathogenic_variants.csv
+Rscript scripts/03_analyze_variants.R  # tables and figures
 ```
 
----
+Run from the repository root. The raw VCF goes in `data/raw/` and is not committed.
 
-## Data Acquisition
+| Step | Script | Output |
+|---|---|---|
+| Download and filter | `scripts/01_preprocess.sh` | `data/raw/pathogenic_variants.vcf` |
+| Parse INFO fields (gene symbol, condition, classification) | `scripts/02_parse_variants.py` | `results/tables/pathogenic_variants.csv` |
+| Summaries and plots | `scripts/03_analyze_variants.R` | `results/tables/*.csv`, `results/figures/*.png` |
 
-The raw ClinVar GRCh38 VCF is downloaded automatically by `01_preprocess.sh`. If you prefer to download it manually first:
+The R step writes:
 
-```bash
-curl -L -o data/raw/clinvar.vcf.gz \
-    https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz
-gunzip data/raw/clinvar.vcf.gz
-```
+- gene counts
+- gene–condition pairs
+- the chromosome distribution
+- variant types
+- genes linked to the most conditions
+- a one-table summary (`pipeline_summary_stats.csv`)
 
----
+## Requirements
 
-## Pipeline Execution
-
-Run the three scripts in order from the project root:
-
-```bash
-# Step 1 — Download & filter VCF (Bash)
-bash scripts/01_preprocess.sh
-
-# Step 2 — Parse VCF into tidy CSV (Python)
-python scripts/02_parse_variants.py
-
-# Step 3 — Analyze & visualize (R)
-Rscript scripts/03_analyze_variants.R
-```
-
----
-
-## Output Files
-
-### Tables (`results/tables/`)
-
-| File | Description |
-|------|-------------|
-| `pathogenic_variants.csv` | All pathogenic variants with CHROM, POS, REF, ALT, GENE, DISEASE, CLNSIG, VARIANT_TYPE |
-| `gene_pathogenic_counts.csv` | Pathogenic variant count per gene, sorted descending |
-| `gene_disease_pathogenic_counts.csv` | Variant counts for every gene–disease pair |
-| `chromosome_distribution.csv` | Variant counts per chromosome (ordered 1–22, X, Y, MT) |
-| `variant_type_summary.csv` | Count and proportion of SNV / Insertion / Deletion / Complex |
-| `gene_pleiotropy.csv` | Top 30 genes ranked by number of distinct associated diseases |
-| `pipeline_summary_stats.csv` | High-level key statistics for the full dataset |
-
-### Figures (`results/figures/`)
-
-| File | Description |
-|------|-------------|
-| `top_genes_pathogenic_variant_counts.png` | Horizontal bar chart — top 20 genes by variant count |
-| `top_gene_disease_associations.png` | Horizontal bar chart — top 20 gene–disease pairs |
-| `chromosome_distribution.png` | Bar chart of variant counts by chromosome |
-| `variant_type_distribution.png` | Bar chart of variant type proportions |
-| `gene_pleiotropy.png` | Top 20 most pleiotropic genes |
-
----
-
-## Analysis Highlights
-
-1. **Gene-level counts** — identifies the most mutation-burdened genes in the ClinVar pathogenic set.
-2. **Gene–Disease associations** — reveals which gene–disease pairs accumulate the highest number of curated pathogenic variants.
-3. **Chromosome distribution** — shows genome-wide spread of pathogenic variants with correct cytogenetic ordering.
-4. **Variant type breakdown** — classifies every variant as SNV, Insertion, Deletion, or Complex based on REF/ALT lengths.
-5. **Gene pleiotropy** — ranks genes by the number of distinct diseases they are associated with, highlighting highly pleiotropic disease genes.
-6. **Summary statistics** — a concise tidy table of pipeline-wide metrics suitable for reporting.
-
----
-
-## Skills Demonstrated
-
-**Bash**
-- `set -euo pipefail` for safe scripting
-- Conditional downloads with `curl` / `gunzip`
-- VCF header-preserving filtering (`grep '^#'` + `grep 'CLNSIG=Pathogenic'`)
-- Unix text-processing pipeline (`wc -l`, `cut`, `sort`, `uniq -c`, `awk`)
-
-**Python**
-- `pandas` DataFrame construction and export
-- `re`-based INFO field parsing with a reusable `parse_info_field()` helper
-- Variant classification logic (`classify_variant_type()`)
-- QC summary reporting to stdout
-- `if __name__ == '__main__':` guard and module docstring
-
-**R / tidyverse**
-- `readr` for type-safe CSV import
-- `dplyr` for grouped summaries and filtering
-- `stringr` for disease-name cleaning
-- `forcats::fct_reorder()` for ordered categorical axes
-- `ggplot2` + `scale_fill_viridis_c/d()` for publication-quality plots
-- `ggsave()` at 300 DPI
-
----
-
-## Contact
-
-- Sean Amisano — sean.matteo.amisano@gmail.com
+Python 3.8+ with pandas; R 4.0+ with the tidyverse; curl and gunzip.
